@@ -35,7 +35,8 @@ The database schema, migrations, API and dependencies are unchanged, so the upst
 ## OKX notes
 
 - Create the API key with **Read** permission only. The region (global, EU, US/AU) is detected.
-- OKX only returns the last 3 months of spot trades, and syncing is manual: press **Sync now** at least that often.
+- Spot trades, simple trades and converts are imported.
+- OKX only returns the last 3 months of spot and simple trades, and syncing is manual: press **Sync now** at least that often.
 - Buys are recorded as the BTC received after OKX's fee, with the fee shown in the quote currency. USDT and USDC count as USD.
 - Deposits, withdrawals and pairs priced in BTC (such as ETH-BTC) aren't imported.
 - API clients send `apiSecret` as `<secret key>:<passphrase>`.

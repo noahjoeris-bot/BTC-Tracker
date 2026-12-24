@@ -50,7 +50,7 @@ export const SUPPORTED_EXCHANGES: { name: ExchangeName; displayName: string; des
   {
     name: 'OKX',
     displayName: 'OKX',
-    description: 'OKX exchange - supports spot BTC trading pairs and converts',
+    description: 'OKX exchange - supports spot BTC trading pairs, simple trades and converts',
   },
 ];
 

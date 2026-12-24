@@ -24,11 +24,12 @@ function mockOkx(handler: Handler) {
   }) as unknown as typeof fetch;
 }
 
-/** Serve fixed fills and converts from the global host */
-function mockHistory(fills: unknown[], converts: unknown[] = []) {
+/** Serve a fixed history from the global host */
+function mockHistory(fills: unknown[], converts: unknown[] = [], simpleTrades: unknown[] = []) {
   mockOkx((url) => {
     if (url.pathname.endsWith('/fills-history')) return ok(fills);
     if (url.pathname.endsWith('/convert/history')) return ok(converts);
+    if (url.pathname.endsWith('/bills-archive')) return ok(simpleTrades);
     return ok([{}]);
   });
 }
@@ -42,6 +43,11 @@ function createAdapter(apiSecret = joinOkxSecret(SECRET, PASSPHRASE)) {
 const fill = (overrides: Record<string, string> = {}) => ({
   instId: 'BTC-EUR', side: 'buy', fillSz: '0.01', fillPx: '50000', fee: '-0.00001', feeCcy: 'BTC',
   ordId: 'o1', tradeId: 't1', billId: 'b1', fillTime: '1700000000000', ts: '1700000000001', ...overrides,
+});
+
+const simpleTrade = (overrides: Record<string, string> = {}) => ({
+  billId: 'b9', instId: 'BTC-EUR', balChg: '0.004', px: '50000', fee: '0',
+  tradeId: 's1', fillTime: '1700000050000', ts: '1700000050001', ...overrides,
 });
 
 const convert = (overrides: Record<string, string> = {}) => ({
@@ -79,7 +85,7 @@ describe('OkxAdapter authentication', () => {
   it('finds the regional host and keeps using it', async () => {
     mockOkx((url) => (url.host === 'eea.okx.com' ? ok() : fail('50119', "API key doesn't exist")));
     await createAdapter().fetchSpotTrades();
-    expect(requests.map((r) => r.url.host)).toEqual(['www.okx.com', 'eea.okx.com', 'eea.okx.com', 'eea.okx.com']);
+    expect(requests.map((r) => r.url.host)).toEqual(['www.okx.com', ...Array(4).fill('eea.okx.com')]);
   });
 
   it('reports a key unknown to every region', async () => {
@@ -144,6 +150,26 @@ describe('OkxAdapter trades', () => {
     const trades = await createAdapter().fetchSpotTrades();
     expect(trades.map((t) => t.btcAmount)).toEqual([0.01998, 0.00999]);
     expect(trades[0]).toMatchObject({ totalAmount: 999, fees: 1 });
+  });
+
+  it('imports simple trades, which OKX leaves out of the fills', async () => {
+    mockHistory([], [], [
+      simpleTrade(),
+      simpleTrade({ tradeId: 's2', balChg: '-0.002', instId: 'BTC-USDC', fillTime: '1700000060000' }),
+      simpleTrade({ tradeId: 's3', instId: 'ETH-BTC' }),
+    ]);
+    const trades = await createAdapter().fetchSpotTrades();
+    expect(trades).toHaveLength(2);
+    expect(trades[0]).toMatchObject({ type: 'BUY', btcAmount: 0.004, totalAmount: 200, fees: 0, quoteCurrency: 'EUR' });
+    expect(trades[1]).toMatchObject({ type: 'SELL', btcAmount: 0.002, totalAmount: 100, quoteCurrency: 'USD' });
+
+    const { url } = requests.find((r) => r.url.pathname.endsWith('/bills-archive'))!;
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ type: '30', ccy: 'BTC' });
+  });
+
+  it('stops on a simple trade with a fee instead of booking it wrong', async () => {
+    mockHistory([], [], [simpleTrade({ fee: '-0.1' })]);
+    await expect(createAdapter().fetchSpotTrades()).rejects.toThrow('Unexpected simple trade data');
   });
 
   it('imports successful BTC converts and sorts everything by time', async () => {

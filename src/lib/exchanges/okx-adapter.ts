@@ -16,6 +16,7 @@
  * Endpoints used (all GET, Read permission):
  *   /api/v5/account/config         - credential check
  *   /api/v5/trade/fills-history    - spot fills, last 3 months only (OKX limit)
+ *   /api/v5/account/bills-archive  - simple trades, which are missing from the fills; last 3 months only
  *   /api/v5/asset/convert/history  - converts
  */
 
@@ -37,6 +38,7 @@ const OKX_HOSTS = [
 ];
 
 const PAGE_LIMIT = 100; // OKX max per request
+const SIMPLE_TRADE_BILL = '30';
 const MAX_ATTEMPTS = 3;
 const SINCE_OVERLAP_MS = 5 * 60 * 1000; // re-read a little; the sync service skips duplicates
 const FILL_TIME_MARGIN_MS = 60 * 1000;  // OKX filters on ts, which can trail fillTime
@@ -73,6 +75,18 @@ interface OkxFill {
   ordId: string;
   tradeId: string;
   billId: string;
+  fillTime: string;
+  ts: string;
+}
+
+/** A balance change; a simple trade has one per currency */
+interface OkxBill {
+  billId: string;
+  instId: string;
+  balChg: string; // positive = received
+  px: string;
+  fee: string;
+  tradeId: string;
   fillTime: string;
   ts: string;
 }
@@ -191,37 +205,57 @@ export class OkxAdapter extends BaseExchangeAdapter {
   }
 
   /**
-   * Fetch spot BTC fills and BTC converts.
+   * Fetch spot BTC fills, simple trades and converts.
    * Errors are thrown rather than skipped, so a sync never looks complete when it isn't.
    */
   async fetchSpotTrades(since?: Date): Promise<ExchangeTrade[]> {
     const cutoff = since ? since.getTime() - SINCE_OVERLAP_MS : 0;
 
     const fills = await this.fetchFills(cutoff);
+    const simpleTrades = await this.fetchSimpleTrades(cutoff);
     const converts = await this.fetchConverts(cutoff);
 
-    const trades = [...this.parseFills(fills), ...this.parseConverts(converts)]
+    const trades = [
+      ...this.parseFills(fills),
+      ...this.parseSimpleTrades(simpleTrades),
+      ...this.parseConverts(converts),
+    ]
       .filter((trade) => trade.timestamp.getTime() >= cutoff)
       .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 
-    console.log(`[OKX] Fetched ${trades.length} BTC trades (${fills.length} spot fills, ${converts.length} converts read)`);
+    console.log(`[OKX] Fetched ${trades.length} BTC trades (${fills.length} spot fills, ${simpleTrades.length} simple trades, ${converts.length} converts read)`);
     return trades;
   }
 
-  private async fetchFills(cutoff: number): Promise<OkxFill[]> {
-    const fills: OkxFill[] = [];
-    const params: Record<string, string> = { instType: 'SPOT', limit: String(PAGE_LIMIT) };
+  private fetchFills(cutoff: number): Promise<OkxFill[]> {
+    // 10 requests per 2 seconds
+    return this.fetchByBillId<OkxFill>('/api/v5/trade/fills-history', { instType: 'SPOT' }, cutoff, 250);
+  }
+
+  private fetchSimpleTrades(cutoff: number): Promise<OkxBill[]> {
+    // 5 requests per 2 seconds
+    return this.fetchByBillId<OkxBill>('/api/v5/account/bills-archive', { type: SIMPLE_TRADE_BILL, ccy: 'BTC' }, cutoff, 500);
+  }
+
+  private async fetchByBillId<T extends { billId: string }>(
+    endpoint: string,
+    filter: Record<string, string>,
+    cutoff: number,
+    pauseMs: number,
+  ): Promise<T[]> {
+    const rows: T[] = [];
+    const params: Record<string, string> = { ...filter, limit: String(PAGE_LIMIT) };
     if (cutoff > 0) {
       params.begin = String(cutoff - FILL_TIME_MARGIN_MS);
     }
 
     for (;;) {
-      const page = await this.signedRequest<OkxFill>('/api/v5/trade/fills-history', params);
-      fills.push(...page);
-      if (page.length < PAGE_LIMIT) return fills;
+      const page = await this.signedRequest<T>(endpoint, params);
+      rows.push(...page);
+      if (page.length < PAGE_LIMIT) return rows;
 
       params.after = page[page.length - 1].billId;
-      await this.sleep(250); // 10 requests per 2 seconds
+      await this.sleep(pauseMs);
     }
   }
 
@@ -298,6 +332,37 @@ export class OkxAdapter extends BaseExchangeAdapter {
     }
 
     return Array.from(trades.values());
+  }
+
+  /**
+   * Parse the BTC side of simple trades. The spread is part of the price.
+   */
+  private parseSimpleTrades(bills: OkxBill[]): ExchangeTrade[] {
+    return bills
+      .filter((bill) => bill.instId.split('-')[0] === 'BTC')
+      .map((bill) => {
+        const change = Number(bill.balChg);
+        const price = Number(bill.px);
+        const time = Number(bill.fillTime || bill.ts);
+        // No fee has been seen here; stop rather than guess how one would be booked
+        if (!change || !(price > 0) || !(time > 0) || Number(bill.fee || 0) !== 0) {
+          throw new ExchangeApiError('OKX', `Unexpected simple trade data for bill ${bill.billId}`);
+        }
+
+        const btcAmount = clean(Math.abs(change));
+        const quoteCurrency = toCurrency(bill.instId.split('-')[1]);
+        return {
+          exchangeTradeId: bill.tradeId,
+          type: change > 0 ? 'BUY' as const : 'SELL' as const,
+          btcAmount,
+          pricePerBtc: price,
+          totalAmount: clean(btcAmount * price),
+          fees: 0,
+          feesCurrency: quoteCurrency,
+          quoteCurrency,
+          timestamp: new Date(time),
+        };
+      });
   }
 
   /**
