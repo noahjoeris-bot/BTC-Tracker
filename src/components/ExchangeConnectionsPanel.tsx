@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { joinOkxSecret } from '@/lib/exchanges/okx-credentials';
 
 // shadcn/ui components
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,7 @@ const EXCHANGE_LOGOS: Record<string, { logo: string; fallback: string }> = {
   KRAKEN:   { logo: '/exchanges/kraken.svg',   fallback: 'Kr' },
   BYBIT:    { logo: '/exchanges/bybit.svg',    fallback: 'By' },
   GEMINI:   { logo: '/exchanges/gemini.svg',   fallback: 'Ge' },
+  OKX:      { logo: '/exchanges/okx.svg',      fallback: 'Ok' },
 };
 
 // Types
@@ -100,6 +102,7 @@ export default function ExchangeConnectionsPanel({ onHeaderAction }: ExchangeCon
     label: '',
     walletId: '' as string,
   });
+  const [okxPassphrase, setOkxPassphrase] = useState('');
   const [addLoading, setAddLoading] = useState(false);
 
   const loadConnections = useCallback(async () => {
@@ -147,6 +150,12 @@ export default function ExchangeConnectionsPanel({ onHeaderAction }: ExchangeCon
       return;
     }
 
+    const isOkx = addForm.exchangeName === 'OKX';
+    if (isOkx && !okxPassphrase) {
+      toast({ title: 'Enter the API passphrase', variant: 'destructive' });
+      return;
+    }
+
     setAddLoading(true);
     try {
       const response = await fetch('/api/exchanges', {
@@ -155,7 +164,7 @@ export default function ExchangeConnectionsPanel({ onHeaderAction }: ExchangeCon
         body: JSON.stringify({
           exchangeName: addForm.exchangeName,
           apiKey: addForm.apiKey,
-          apiSecret: addForm.apiSecret,
+          apiSecret: isOkx ? joinOkxSecret(addForm.apiSecret, okxPassphrase) : addForm.apiSecret,
           label: addForm.label || undefined,
           walletId: addForm.walletId && addForm.walletId !== 'none' ? parseInt(addForm.walletId) : null,
           testFirst: true,
@@ -168,6 +177,7 @@ export default function ExchangeConnectionsPanel({ onHeaderAction }: ExchangeCon
         toast({ title: 'Exchange connection added' });
         setShowAddDialog(false);
         setAddForm({ exchangeName: '', apiKey: '', apiSecret: '', label: '', walletId: '' });
+        setOkxPassphrase('');
         loadConnections();
       } else {
         toast({ title: result.error || 'Failed to add connection', variant: 'destructive' });
@@ -552,6 +562,23 @@ export default function ExchangeConnectionsPanel({ onHeaderAction }: ExchangeCon
                 autoComplete="off"
               />
             </div>
+
+            {/* API Passphrase (OKX only) */}
+            {addForm.exchangeName === 'OKX' && (
+              <div className="space-y-1.5">
+                <Label htmlFor="api-passphrase">API passphrase</Label>
+                <Input
+                  id="api-passphrase"
+                  type="password"
+                  value={okxPassphrase}
+                  onChange={(e) => setOkxPassphrase(e.target.value)}
+                  autoComplete="off"
+                />
+                <p className="text-xs text-muted-foreground">
+                  The passphrase you chose when creating the key. OKX only shares the last 3 months of spot trades, so sync at least that often.
+                </p>
+              </div>
+            )}
 
             {/* Label (optional) */}
             <div className="space-y-1.5">

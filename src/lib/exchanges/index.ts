@@ -8,6 +8,7 @@ export { BinanceAdapter } from './binance-adapter';
 export { CoinbaseAdapter } from './coinbase-adapter';
 export { BybitAdapter } from './bybit-adapter';
 export { GeminiAdapter } from './gemini-adapter';
+export { OkxAdapter } from './okx-adapter';
 export * from './types';
 
 import { BaseExchangeAdapter } from './base-exchange-adapter';
@@ -16,6 +17,7 @@ import { BinanceAdapter } from './binance-adapter';
 import { CoinbaseAdapter } from './coinbase-adapter';
 import { BybitAdapter } from './bybit-adapter';
 import { GeminiAdapter } from './gemini-adapter';
+import { OkxAdapter } from './okx-adapter';
 import { ExchangeName, ExchangeCredentials } from './types';
 
 /** Metadata about supported exchanges (for UI display) */
@@ -45,6 +47,11 @@ export const SUPPORTED_EXCHANGES: { name: ExchangeName; displayName: string; des
     displayName: 'Gemini',
     description: 'Gemini exchange - supports spot BTC trading pairs',
   },
+  {
+    name: 'OKX',
+    displayName: 'OKX',
+    description: 'OKX exchange - supports spot BTC trading pairs, simple trades and converts',
+  },
 ];
 
 /**
@@ -65,6 +72,8 @@ export function getExchangeAdapter(
       return new BybitAdapter(credentials);
     case 'GEMINI':
       return new GeminiAdapter(credentials);
+    case 'OKX':
+      return new OkxAdapter(credentials);
     default:
       throw new Error(`Unsupported exchange: ${exchangeName}`);
   }
