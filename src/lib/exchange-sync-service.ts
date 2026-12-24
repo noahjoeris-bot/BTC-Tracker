@@ -109,11 +109,11 @@ export class ExchangeSyncService {
       const errorMsg = error instanceof Error ? error.message : String(error);
       console.error(`[SYNC] ${exchangeName} sync failed:`, errorMsg);
 
-      // Update connection with error status
+      // Update connection with error status. lastSyncAt stays put: the next
+      // sync starts from it, so moving it would skip the trades missed here
       await prisma.exchangeConnection.update({
         where: { id: connectionId },
         data: {
-          lastSyncAt: syncStartTime,
           lastSyncStatus: 'error',
           lastSyncError: errorMsg.slice(0, 500),
           lastSyncCount: 0,
