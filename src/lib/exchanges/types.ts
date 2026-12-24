@@ -4,7 +4,7 @@
  */
 
 /** Supported exchange names */
-export type ExchangeName = 'KRAKEN' | 'BINANCE' | 'COINBASE' | 'BYBIT' | 'GEMINI';
+export type ExchangeName = 'KRAKEN' | 'BINANCE' | 'COINBASE' | 'BYBIT' | 'GEMINI' | 'OKX';
 
 /** Raw trade data fetched from an exchange API */
 export interface ExchangeTrade {
