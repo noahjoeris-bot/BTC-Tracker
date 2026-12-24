@@ -72,11 +72,12 @@ export class ExchangeSyncService {
         }
       }
 
-      // 6. Update connection sync status
+      // 6. Update connection sync status. The next sync starts from lastSyncAt, so it
+      // only moves when every trade was saved; the retry skips the ones already imported
       await prisma.exchangeConnection.update({
         where: { id: connectionId },
         data: {
-          lastSyncAt: syncStartTime,
+          ...(errors.length === 0 && { lastSyncAt: syncStartTime }),
           lastSyncStatus: errors.length > 0 && imported > 0 ? 'partial' : errors.length > 0 ? 'error' : 'success',
           lastSyncError: errors.length > 0 ? errors.slice(0, 5).join('; ') : null,
           lastSyncCount: imported,
@@ -109,11 +110,10 @@ export class ExchangeSyncService {
       const errorMsg = error instanceof Error ? error.message : String(error);
       console.error(`[SYNC] ${exchangeName} sync failed:`, errorMsg);
 
-      // Update connection with error status
+      // Update connection with error status, leaving lastSyncAt alone (see step 6)
       await prisma.exchangeConnection.update({
         where: { id: connectionId },
         data: {
-          lastSyncAt: syncStartTime,
           lastSyncStatus: 'error',
           lastSyncError: errorMsg.slice(0, 500),
           lastSyncCount: 0,
